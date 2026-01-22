@@ -1,0 +1,5 @@
+{
+  "name": "Nitro Cycle - Bike Racing",
+  "description": "A smooth, fast-paced 2D top-down bike racing game built with React, TypeScript, and HTML5 Canvas.",
+  "requestFramePermissions": []
+}

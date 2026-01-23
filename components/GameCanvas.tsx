@@ -1,3 +1,4 @@
+
 import React, { useEffect, useRef, useCallback } from 'react';
 import { 
   CANVAS_WIDTH, 
@@ -20,11 +21,11 @@ interface GameCanvasProps {
   onGameOver: (score: number, coins: number) => void;
   isPaused: boolean;
   soundEnabled: boolean;
+  externalInput?: 'left' | 'right' | 'up' | 'none';
 }
 
-const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnabled }) => {
+const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnabled, externalInput = 'none' }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  // Fix: Added initial value null to useRef to satisfy TypeScript requirements and avoid "Expected 1 arguments" error
   const requestRef = useRef<number | null>(null);
   
   const playerRef = useRef<Player>({
@@ -84,18 +85,23 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
     const player = playerRef.current;
     const keys = keysRef.current;
 
-    if (keys['ArrowLeft'] && player.lane > 0) {
+    // Handle Keyboard + Touch/External Inputs
+    const goLeft = keys['ArrowLeft'] || externalInput === 'left';
+    const goRight = keys['ArrowRight'] || externalInput === 'right';
+    const goUp = keys['ArrowUp'] || externalInput === 'up';
+
+    if (goLeft && player.lane > 0) {
       player.lane--;
       player.targetX = player.lane * LANE_WIDTH + (LANE_WIDTH / 2) - (PLAYER_WIDTH / 2);
-      keys['ArrowLeft'] = false;
+      keys['ArrowLeft'] = false; // Reset key to prevent rapid multi-lane skips
     }
-    if (keys['ArrowRight'] && player.lane < LANES - 1) {
+    if (goRight && player.lane < LANES - 1) {
       player.lane++;
       player.targetX = player.lane * LANE_WIDTH + (LANE_WIDTH / 2) - (PLAYER_WIDTH / 2);
       keys['ArrowRight'] = false;
     }
 
-    if (keys['ArrowUp']) {
+    if (goUp) {
       gameSpeedRef.current += ACCELERATION * 2;
     } else {
       gameSpeedRef.current += ACCELERATION;
@@ -114,15 +120,12 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
     roadOffsetRef.current = (roadOffsetRef.current + gameSpeedRef.current) % 100;
     coinAnimRef.current = (coinAnimRef.current + 0.1) % (Math.PI * 2);
 
-    // Update Obstacles
     obstaclesRef.current.forEach(obs => { obs.y += gameSpeedRef.current; });
     obstaclesRef.current = obstaclesRef.current.filter(obs => obs.y < CANVAS_HEIGHT + 100);
 
-    // Update Coins
     coinsRef.current.forEach(coin => { coin.y += gameSpeedRef.current; });
     coinsRef.current = coinsRef.current.filter(coin => coin.y < CANVAS_HEIGHT + 100);
 
-    // Spawning
     lastObstacleYRef.current += gameSpeedRef.current;
     if (Math.random() < OBSTACLE_SPAWN_RATE && lastObstacleYRef.current > MIN_OBSTACLE_GAP) {
       spawnObstacle();
@@ -131,7 +134,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
       spawnCoin();
     }
 
-    // Collision Detection - Obstacles
+    // Collision Detection
     for (const obs of obstaclesRef.current) {
       if (
         player.x < obs.x + obs.width &&
@@ -146,8 +149,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
       }
     }
 
-    // Collision Detection - Coins
-    const initialCoinCount = coinsRef.current.length;
     coinsRef.current = coinsRef.current.filter(coin => {
       const hit = (
         player.x < coin.x + coin.width &&
@@ -158,24 +159,28 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
       if (hit) {
         collectedCoinsRef.current += 1;
         scoreRef.current += COIN_SCORE_VALUE;
-        // Simple chime sound could be added here
       }
       return !hit;
     });
 
     scoreRef.current += gameSpeedRef.current / 10;
     audioService.updateEngine(gameSpeedRef.current);
-  }, [isPaused, onGameOver, spawnObstacle, spawnCoin]);
+  }, [isPaused, onGameOver, spawnObstacle, spawnCoin, externalInput]);
 
   const draw = useCallback((ctx: CanvasRenderingContext2D) => {
     ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
     // Draw Road
-    ctx.fillStyle = '#333';
+    ctx.fillStyle = '#222';
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
+    // Side grass
+    ctx.fillStyle = '#14532d';
+    ctx.fillRect(0, 0, 15, CANVAS_HEIGHT);
+    ctx.fillRect(CANVAS_WIDTH - 15, 0, 15, CANVAS_HEIGHT);
+
     // Draw Lanes
-    ctx.strokeStyle = '#555';
+    ctx.strokeStyle = '#333';
     ctx.setLineDash([20, 20]);
     for (let i = 1; i < LANES; i++) {
       ctx.beginPath();
@@ -184,14 +189,8 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
       ctx.stroke();
     }
 
-    // Road side grass
-    ctx.setLineDash([]);
-    ctx.fillStyle = '#2d5a27';
-    ctx.fillRect(0, 0, 10, CANVAS_HEIGHT);
-    ctx.fillRect(CANVAS_WIDTH - 10, 0, 10, CANVAS_HEIGHT);
-
     // Moving Road Lines
-    ctx.strokeStyle = '#FFD700';
+    ctx.strokeStyle = '#fbbf24';
     ctx.lineWidth = 4;
     ctx.setLineDash([40, 60]);
     ctx.lineDashOffset = -roadOffsetRef.current * 2;
@@ -207,21 +206,26 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
     ctx.save();
     ctx.translate(player.x + player.width / 2, player.y + player.height / 2);
     ctx.rotate(player.tilt);
+    
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.fillRect(-player.width/2 + 5, -player.height/2 + 5, player.width, player.height);
+
+    // Body
     ctx.fillStyle = '#e11d48';
     ctx.beginPath();
-    ctx.roundRect(-player.width / 2, -player.height / 2, player.width, player.height, 10);
+    ctx.roundRect(-player.width / 2, -player.height / 2, player.width, player.height, 8);
     ctx.fill();
-    ctx.fillStyle = '#000';
-    ctx.fillRect(-player.width / 4, -player.height / 2 - 5, player.width / 2, 20);
-    ctx.fillRect(-player.width / 4, player.height / 2 - 15, player.width / 2, 20);
-    ctx.fillStyle = '#222';
-    ctx.fillRect(-player.width / 6, -5, player.width / 3, 20);
-    ctx.strokeStyle = '#999';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(-player.width / 2 - 5, -player.height / 4);
-    ctx.lineTo(player.width / 2 + 5, -player.height / 4);
-    ctx.stroke();
+
+    // Wheels
+    ctx.fillStyle = '#0a0a0a';
+    ctx.fillRect(-player.width / 4, -player.height / 2 - 4, player.width / 2, 15);
+    ctx.fillRect(-player.width / 4, player.height / 2 - 11, player.width / 2, 15);
+
+    // Engine/Seat detail
+    ctx.fillStyle = '#171717';
+    ctx.fillRect(-player.width / 6, -10, player.width / 3, 30);
+    
     ctx.restore();
 
     // Draw Obstacles
@@ -238,16 +242,16 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
         ctx.fillStyle = '#fff';
         ctx.fillRect(obs.x + obs.width * 0.25, obs.y + obs.height * 0.4, obs.width * 0.5, obs.height * 0.2);
       } else if (obs.type === 'rock') {
-        ctx.fillStyle = '#71717a';
+        ctx.fillStyle = '#52525b';
         ctx.beginPath();
         ctx.arc(obs.x + obs.width / 2, obs.y + obs.height / 2, obs.width / 2, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        ctx.fillStyle = '#ef4444';
+        ctx.fillStyle = '#991b1b';
         ctx.fillRect(obs.x, obs.y, obs.width, obs.height);
-        ctx.strokeStyle = '#fff';
+        ctx.strokeStyle = '#ef4444';
         ctx.lineWidth = 2;
-        ctx.strokeRect(obs.x + 5, obs.y + 5, obs.width - 10, obs.height - 10);
+        ctx.strokeRect(obs.x + 4, obs.y + 4, obs.width - 8, obs.height - 8);
       }
       ctx.restore();
     });
@@ -262,24 +266,22 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
       ctx.beginPath();
       ctx.arc(0, 0, coin.width / 2, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#d97706';
+      ctx.strokeStyle = '#b45309';
       ctx.lineWidth = 2;
       ctx.stroke();
-      ctx.fillStyle = '#d97706';
-      ctx.font = 'bold 16px Inter';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.fillText('$', 0, 0);
       ctx.restore();
     });
 
-    // Draw HUD
+    // Draw HUD - Optimized for visibility
+    ctx.shadowBlur = 4;
+    ctx.shadowColor = 'black';
     ctx.fillStyle = '#fff';
-    ctx.font = 'bold 20px Orbitron';
+    ctx.font = 'bold 18px Orbitron';
     ctx.textAlign = 'left';
-    ctx.fillText(`SCORE: ${Math.floor(scoreRef.current)}`, 20, 40);
+    ctx.fillText(`SCORE ${Math.floor(scoreRef.current)}`, 25, 35);
     ctx.fillStyle = '#fbbf24';
-    ctx.fillText(`COINS: ${collectedCoinsRef.current}`, 20, 70);
+    ctx.fillText(`COINS ${collectedCoinsRef.current}`, 25, 60);
+    ctx.shadowBlur = 0;
 
   }, []);
 
@@ -300,10 +302,7 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
     return () => {
-      // Fix: Check if requestRef.current exists before canceling
-      if (requestRef.current) {
-        cancelAnimationFrame(requestRef.current);
-      }
+      if (requestRef.current) cancelAnimationFrame(requestRef.current);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
@@ -317,12 +316,14 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
   }, [soundEnabled]);
 
   return (
-    <canvas
-      ref={canvasRef}
-      width={CANVAS_WIDTH}
-      height={CANVAS_HEIGHT}
-      className="rounded-xl shadow-2xl border-4 border-zinc-800"
-    />
+    <div className="relative w-full max-w-[400px] aspect-[2/3] mx-auto overflow-hidden rounded-2xl shadow-2xl border-4 border-zinc-800 bg-zinc-900">
+      <canvas
+        ref={canvasRef}
+        width={CANVAS_WIDTH}
+        height={CANVAS_HEIGHT}
+        className="w-full h-full block touch-none"
+      />
+    </div>
   );
 };
 

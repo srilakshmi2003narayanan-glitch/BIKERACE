@@ -1,4 +1,3 @@
-
 import React, { useEffect, useRef, useCallback } from 'react';
 import { 
   CANVAS_WIDTH, 
@@ -25,7 +24,8 @@ interface GameCanvasProps {
 
 const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnabled }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const requestRef = useRef<number>();
+  // Fix: Added initial value null to useRef to satisfy TypeScript requirements and avoid "Expected 1 arguments" error
+  const requestRef = useRef<number | null>(null);
   
   const playerRef = useRef<Player>({
     x: LANE_WIDTH + (LANE_WIDTH / 2) - (PLAYER_WIDTH / 2),
@@ -300,7 +300,10 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('keyup', handleKeyUp);
     return () => {
-      cancelAnimationFrame(requestRef.current!);
+      // Fix: Check if requestRef.current exists before canceling
+      if (requestRef.current) {
+        cancelAnimationFrame(requestRef.current);
+      }
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };

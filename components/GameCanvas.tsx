@@ -27,6 +27,7 @@ interface GameCanvasProps {
 const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnabled, externalInput = 'none' }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const requestRef = useRef<number | null>(null);
+  const lastProcessedInputRef = useRef<'left' | 'right' | 'up' | 'none'>('none');
   
   const playerRef = useRef<Player>({
     x: LANE_WIDTH + (LANE_WIDTH / 2) - (PLAYER_WIDTH / 2),
@@ -85,21 +86,24 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
     const player = playerRef.current;
     const keys = keysRef.current;
 
-    // Handle Keyboard + Touch/External Inputs
-    const goLeft = keys['ArrowLeft'] || externalInput === 'left';
-    const goRight = keys['ArrowRight'] || externalInput === 'right';
+    // Detect 'just pressed' transition for steering to prevent skipping lanes
+    const goLeft = keys['ArrowLeft'] || (externalInput === 'left' && lastProcessedInputRef.current !== 'left');
+    const goRight = keys['ArrowRight'] || (externalInput === 'right' && lastProcessedInputRef.current !== 'right');
     const goUp = keys['ArrowUp'] || externalInput === 'up';
 
     if (goLeft && player.lane > 0) {
       player.lane--;
       player.targetX = player.lane * LANE_WIDTH + (LANE_WIDTH / 2) - (PLAYER_WIDTH / 2);
-      keys['ArrowLeft'] = false; // Reset key to prevent rapid multi-lane skips
+      keys['ArrowLeft'] = false; 
     }
     if (goRight && player.lane < LANES - 1) {
       player.lane++;
       player.targetX = player.lane * LANE_WIDTH + (LANE_WIDTH / 2) - (PLAYER_WIDTH / 2);
       keys['ArrowRight'] = false;
     }
+
+    // Keep track of input to detect changes in next frame
+    lastProcessedInputRef.current = externalInput;
 
     if (goUp) {
       gameSpeedRef.current += ACCELERATION * 2;
@@ -134,7 +138,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
       spawnCoin();
     }
 
-    // Collision Detection
     for (const obs of obstaclesRef.current) {
       if (
         player.x < obs.x + obs.width &&
@@ -170,16 +173,13 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
   const draw = useCallback((ctx: CanvasRenderingContext2D) => {
     ctx.clearRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-    // Draw Road
     ctx.fillStyle = '#222';
     ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
 
-    // Side grass
     ctx.fillStyle = '#14532d';
     ctx.fillRect(0, 0, 15, CANVAS_HEIGHT);
     ctx.fillRect(CANVAS_WIDTH - 15, 0, 15, CANVAS_HEIGHT);
 
-    // Draw Lanes
     ctx.strokeStyle = '#333';
     ctx.setLineDash([20, 20]);
     for (let i = 1; i < LANES; i++) {
@@ -189,7 +189,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
       ctx.stroke();
     }
 
-    // Moving Road Lines
     ctx.strokeStyle = '#fbbf24';
     ctx.lineWidth = 4;
     ctx.setLineDash([40, 60]);
@@ -201,34 +200,28 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
       ctx.stroke();
     }
 
-    // Draw Player Bike
     const player = playerRef.current;
     ctx.save();
     ctx.translate(player.x + player.width / 2, player.y + player.height / 2);
     ctx.rotate(player.tilt);
     
-    // Shadow
     ctx.fillStyle = 'rgba(0,0,0,0.3)';
     ctx.fillRect(-player.width/2 + 5, -player.height/2 + 5, player.width, player.height);
 
-    // Body
     ctx.fillStyle = '#e11d48';
     ctx.beginPath();
     ctx.roundRect(-player.width / 2, -player.height / 2, player.width, player.height, 8);
     ctx.fill();
 
-    // Wheels
     ctx.fillStyle = '#0a0a0a';
     ctx.fillRect(-player.width / 4, -player.height / 2 - 4, player.width / 2, 15);
     ctx.fillRect(-player.width / 4, player.height / 2 - 11, player.width / 2, 15);
 
-    // Engine/Seat detail
     ctx.fillStyle = '#171717';
     ctx.fillRect(-player.width / 6, -10, player.width / 3, 30);
     
     ctx.restore();
 
-    // Draw Obstacles
     obstaclesRef.current.forEach(obs => {
       ctx.save();
       if (obs.type === 'cone') {
@@ -256,7 +249,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
       ctx.restore();
     });
 
-    // Draw Coins
     coinsRef.current.forEach(coin => {
       ctx.save();
       const scale = 0.8 + Math.sin(coinAnimRef.current) * 0.2;
@@ -272,7 +264,6 @@ const GameCanvas: React.FC<GameCanvasProps> = ({ onGameOver, isPaused, soundEnab
       ctx.restore();
     });
 
-    // Draw HUD - Optimized for visibility
     ctx.shadowBlur = 4;
     ctx.shadowColor = 'black';
     ctx.fillStyle = '#fff';
